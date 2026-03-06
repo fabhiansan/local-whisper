@@ -2,6 +2,7 @@ import SwiftUI
 
 struct MenuBarView: View {
     @EnvironmentObject var appState: AppState
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -10,30 +11,21 @@ struct MenuBarView: View {
                     .foregroundStyle(appState.recordingState == .recording ? .red : .secondary)
                 Text(appState.statusText)
                     .font(.headline)
+                Spacer()
+                if let model = appState.selectedModel {
+                    Text(model.displayName)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
-            .padding(.bottom, 4)
 
             if appState.recordingState == .recording,
-               !appState.transcriptionService.currentText.isEmpty {
-                Text(appState.transcriptionService.currentText)
+               !appState.livePreviewText.isEmpty {
+                Text(appState.livePreviewText)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(3)
                     .frame(maxWidth: 250, alignment: .leading)
-            }
-
-            Divider()
-
-            Button(appState.recordingState == .recording ? "Stop Recording" : "Start Recording") {
-                appState.toggleRecording()
-            }
-            .keyboardShortcut("r", modifiers: [.command])
-            .disabled(!appState.transcriptionService.isModelLoaded)
-
-            if let model = appState.selectedModel {
-                Text("Model: \(model.displayName)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
 
             if let error = appState.errorMessage {
@@ -44,9 +36,18 @@ struct MenuBarView: View {
 
             Divider()
 
-            SettingsLink {
-                Text("Settings...")
+            Button(buttonTitle) {
+                appState.toggleRecording()
             }
+            .disabled(!appState.transcriptionService.isModelLoaded || appState.recordingState == .processing)
+
+            Button("Open Dashboard") {
+                NSApp.setActivationPolicy(.regular)
+                openWindow(id: "dashboard")
+                NSApp.activate(ignoringOtherApps: true)
+            }
+
+            Divider()
 
             Button("Quit") {
                 NSApplication.shared.terminate(nil)
@@ -54,6 +55,17 @@ struct MenuBarView: View {
             .keyboardShortcut("q")
         }
         .padding(12)
-        .frame(width: 280)
+        .frame(width: 260)
+    }
+
+    private var buttonTitle: String {
+        switch appState.recordingState {
+        case .idle:
+            return "Start Recording"
+        case .recording:
+            return "Stop Recording"
+        case .processing:
+            return "Stopping..."
+        }
     }
 }

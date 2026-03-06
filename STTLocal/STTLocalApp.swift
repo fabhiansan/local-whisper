@@ -5,33 +5,52 @@ import AVFoundation
 struct STTLocalApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
     @StateObject private var appState = AppState()
+    @Environment(\.openWindow) private var openWindow
+    @State private var hasHandledInitialSetup = false
 
     var body: some Scene {
         MenuBarExtra {
-            if appState.needsModelSetup {
-                ModelPickerView()
-                    .environmentObject(appState)
-            } else {
-                MenuBarView()
-                    .environmentObject(appState)
-            }
+            MenuBarView()
+                .environmentObject(appState)
+                .task {
+                    await openDashboardForFirstRunIfNeeded()
+                }
         } label: {
             Image(systemName: appState.statusIcon)
         }
 
+        Window("STT Local", id: "dashboard") {
+            DashboardView()
+                .environmentObject(appState)
+                .onDisappear {
+                    NSApp.setActivationPolicy(.accessory)
+                }
+        }
+        .defaultSize(width: 700, height: 500)
+
         Settings {
-            SettingsView()
+            SettingsTabView()
                 .environmentObject(appState)
         }
+    }
+
+    @MainActor
+    private func openDashboardForFirstRunIfNeeded() async {
+        guard !hasHandledInitialSetup else { return }
+        hasHandledInitialSetup = true
+
+        guard UserDefaults.standard.string(forKey: AppState.selectedModelKey) == nil else { return }
+
+        try? await Task.sleep(for: .milliseconds(500))
+        NSApp.setActivationPolicy(.regular)
+        openWindow(id: "dashboard")
+        NSApp.activate(ignoringOtherApps: true)
     }
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // Hide dock icon (LSUIElement equivalent)
         NSApp.setActivationPolicy(.accessory)
-
-        // Request microphone permission
         AVCaptureDevice.requestAccess(for: .audio) { _ in }
     }
 }

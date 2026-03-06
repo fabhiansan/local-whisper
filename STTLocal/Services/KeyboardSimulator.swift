@@ -30,8 +30,8 @@ enum KeyboardSimulator {
         }
     }
 
-    static func checkAccessibilityPermission() -> Bool {
-        let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue(): true] as CFDictionary
+    static func checkAccessibilityPermission(prompt: Bool = true) -> Bool {
+        let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue(): prompt] as CFDictionary
         return AXIsProcessTrustedWithOptions(options)
     }
 }

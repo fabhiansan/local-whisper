@@ -3,23 +3,31 @@ import WhisperKit
 
 @MainActor
 final class TranscriptionService: ObservableObject {
-    struct StreamingResult {
-        let didStart: Bool
-        let finalText: String
-    }
-
     private var whisperKit: WhisperKit?
-    private var audioStreamTranscriber: AudioStreamTranscriber?
-    private var lastConfirmedCount = 0
-    private var confirmedText = ""
-    private var pendingTailText = ""
+    private var isRecording = false
 
     @Published var isModelLoaded = false
-    @Published var currentText = ""
+    @Published var livePreviewText = ""
 
     private static var modelStorageDir: URL {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
         return appSupport.appendingPathComponent("STTLocal/Models", isDirectory: true)
+    }
+
+    static func modelURL(for variant: ModelInfo) -> URL? {
+        let fileManager = FileManager.default
+        let storageDir = modelStorageDir
+
+        let candidates = [
+            storageDir
+                .appendingPathComponent("models", isDirectory: true)
+                .appendingPathComponent("argmaxinc", isDirectory: true)
+                .appendingPathComponent("whisperkit-coreml", isDirectory: true)
+                .appendingPathComponent(variant.rawValue, isDirectory: true),
+            storageDir.appendingPathComponent(variant.rawValue, isDirectory: true),
+        ]
+
+        return candidates.first(where: { fileManager.fileExists(atPath: $0.path) })
     }
 
     func setupModel(variant: ModelInfo, progressCallback: @escaping (Double) -> Void) async throws {
@@ -48,15 +56,12 @@ final class TranscriptionService: ObservableObject {
     }
 
     func loadExistingModel(variant: ModelInfo) async throws {
-        let storageDir = Self.modelStorageDir
-        let modelPath = storageDir.appendingPathComponent(variant.rawValue).path
-
-        guard FileManager.default.fileExists(atPath: modelPath) else {
+        guard let modelURL = Self.modelURL(for: variant) else {
             throw TranscriptionError.modelNotFound
         }
 
         let config = WhisperKitConfig(
-            modelFolder: modelPath,
+            modelFolder: modelURL.path,
             load: true,
             download: false
         )
@@ -65,99 +70,96 @@ final class TranscriptionService: ObservableObject {
         self.isModelLoaded = true
     }
 
-    func startStreaming(onNewText: @escaping (String) -> Void) async throws {
-        guard let pipe = whisperKit,
-              let tokenizer = pipe.tokenizer else {
+    func startRecording() throws {
+        guard let pipe = whisperKit else {
             throw TranscriptionError.modelNotLoaded
         }
 
-        lastConfirmedCount = 0
-        confirmedText = ""
-        pendingTailText = ""
-        currentText = ""
+        livePreviewText = "Listening..."
+        isRecording = true
 
-        let transcriber = AudioStreamTranscriber(
-            audioEncoder: pipe.audioEncoder,
-            featureExtractor: pipe.featureExtractor,
-            segmentSeeker: pipe.segmentSeeker,
-            textDecoder: pipe.textDecoder,
-            tokenizer: tokenizer,
-            audioProcessor: pipe.audioProcessor,
-            decodingOptions: DecodingOptions(
-                language: "id",
-                temperature: 0.0,
-                wordTimestamps: false
-            ),
-            requiredSegmentsForConfirmation: 2,
-            useVAD: true
-        ) { [weak self] oldState, newState in
-            Task { @MainActor [weak self] in
-                guard let self else { return }
+        try pipe.audioProcessor.startRecordingLive(callback: { _ in })
+    }
 
-                // Update speculative text for preview
-                self.currentText = newState.currentText
+    func stopRecordingAndTranscribe() async -> String {
+        guard let pipe = whisperKit, isRecording else {
+            isRecording = false
+            livePreviewText = ""
+            return ""
+        }
 
-                // Only type newly confirmed segments
-                let confirmedSegments = newState.confirmedSegments
-                if confirmedSegments.count > self.lastConfirmedCount {
-                    let newSegments = confirmedSegments[self.lastConfirmedCount...]
-                    let newText = newSegments.map { $0.text }.joined()
-                    self.lastConfirmedCount = confirmedSegments.count
-                    if !newText.isEmpty {
-                        self.confirmedText += newText
-                        onNewText(newText)
+        pipe.audioProcessor.stopRecording()
+        isRecording = false
+
+        let samples = Array(pipe.audioProcessor.audioSamples)
+        guard !samples.isEmpty else {
+            livePreviewText = ""
+            return ""
+        }
+
+        livePreviewText = "Transcribing..."
+
+        let options = DecodingOptions(
+            language: "id",
+            temperature: 0.0,
+            skipSpecialTokens: true,
+            withoutTimestamps: true,
+            wordTimestamps: false
+        )
+
+        let results = await pipe.transcribe(audioArrays: [samples], decodeOptions: options)
+        let text = results.compactMap { $0 }
+            .flatMap { $0 }
+            .map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .joined(separator: " ")
+
+        livePreviewText = text.isEmpty ? "" : text
+        return text
+    }
+
+    func transcribeAudioSamples(_ samples: [Float]) async throws -> [(text: String, start: Float, end: Float)] {
+        guard let pipe = whisperKit else {
+            throw TranscriptionError.modelNotLoaded
+        }
+
+        let options = DecodingOptions(
+            language: "id",
+            temperature: 0.0,
+            skipSpecialTokens: true,
+            withoutTimestamps: false,
+            wordTimestamps: true
+        )
+
+        let results = await pipe.transcribe(audioArrays: [samples], decodeOptions: options)
+        var segments: [(text: String, start: Float, end: Float)] = []
+
+        for resultGroup in results.compactMap({ $0 }) {
+            for result in resultGroup {
+                let allWords = result.segments.compactMap(\.words).flatMap { $0 }
+                if !allWords.isEmpty {
+                    for word in allWords {
+                        let wordText = word.word.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !wordText.isEmpty else { continue }
+                        segments.append((text: wordText, start: word.start, end: word.end))
+                    }
+                } else {
+                    for segment in result.segments {
+                        let text = segment.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !text.isEmpty else { continue }
+                        segments.append((text: text, start: segment.start, end: segment.end))
                     }
                 }
-
-                let tailSegments = newState.unconfirmedSegments
-                self.pendingTailText = tailSegments.map(\.text).joined()
             }
         }
 
-        self.audioStreamTranscriber = transcriber
-        try await transcriber.startStreamTranscription()
-
-        if audioStreamTranscriber == nil {
-            currentText = ""
-            pendingTailText = ""
-        }
-    }
-
-    func stopStreaming() async -> StreamingResult {
-        let transcriber = audioStreamTranscriber
-        audioStreamTranscriber = nil
-        let didStart = transcriber != nil
-
-        await transcriber?.stopStreamTranscription()
-
-        let finalText = finalizedText()
-        resetStreamingState()
-        return StreamingResult(didStart: didStart, finalText: finalText)
+        return segments
     }
 
     func resetModelState() {
         whisperKit = nil
         isModelLoaded = false
-        resetStreamingState()
-    }
-
-    private func finalizedText() -> String {
-        if pendingTailText.isEmpty {
-            return ""
-        }
-
-        if confirmedText.hasSuffix(pendingTailText) {
-            return ""
-        }
-
-        return pendingTailText
-    }
-
-    private func resetStreamingState() {
-        currentText = ""
-        lastConfirmedCount = 0
-        confirmedText = ""
-        pendingTailText = ""
+        isRecording = false
+        livePreviewText = ""
     }
 }
 

@@ -41,9 +41,25 @@ struct SettingsView: View {
                             .foregroundStyle(.green)
                     } else {
                         Button("Request Permission") {
-                            appState.hasAccessibilityPermission = KeyboardSimulator.checkAccessibilityPermission()
+                            appState.refreshPermissions(promptForAccessibility: true)
                         }
                     }
+                }
+
+                HStack {
+                    Text("Microphone")
+                    Spacer()
+                    if appState.hasMicrophonePermission {
+                        Label("Granted", systemImage: "checkmark.circle.fill")
+                            .foregroundStyle(.green)
+                    } else {
+                        Text("Check System Settings")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                Button("Refresh Permissions") {
+                    appState.refreshPermissions(promptForAccessibility: false)
                 }
             }
 
