@@ -3,9 +3,16 @@ import WhisperKit
 
 @MainActor
 final class TranscriptionService: ObservableObject {
+    struct StreamingResult {
+        let didStart: Bool
+        let finalText: String
+    }
+
     private var whisperKit: WhisperKit?
     private var audioStreamTranscriber: AudioStreamTranscriber?
     private var lastConfirmedCount = 0
+    private var confirmedText = ""
+    private var pendingTailText = ""
 
     @Published var isModelLoaded = false
     @Published var currentText = ""
@@ -21,6 +28,7 @@ final class TranscriptionService: ObservableObject {
 
         let modelURL = try await WhisperKit.download(
             variant: variant.downloadVariant,
+            downloadBase: storageDir,
             from: "argmaxinc/whisperkit-coreml",
             progressCallback: { progress in
                 Task { @MainActor in
@@ -64,6 +72,8 @@ final class TranscriptionService: ObservableObject {
         }
 
         lastConfirmedCount = 0
+        confirmedText = ""
+        pendingTailText = ""
         currentText = ""
 
         let transcriber = AudioStreamTranscriber(
@@ -94,25 +104,60 @@ final class TranscriptionService: ObservableObject {
                     let newText = newSegments.map { $0.text }.joined()
                     self.lastConfirmedCount = confirmedSegments.count
                     if !newText.isEmpty {
+                        self.confirmedText += newText
                         onNewText(newText)
                     }
                 }
+
+                let tailSegments = newState.unconfirmedSegments
+                self.pendingTailText = tailSegments.map(\.text).joined()
             }
         }
 
         self.audioStreamTranscriber = transcriber
         try await transcriber.startStreamTranscription()
+
+        if audioStreamTranscriber == nil {
+            currentText = ""
+            pendingTailText = ""
+        }
     }
 
-    func stopStreaming() {
+    func stopStreaming() async -> StreamingResult {
         let transcriber = audioStreamTranscriber
         audioStreamTranscriber = nil
+        let didStart = transcriber != nil
+
+        await transcriber?.stopStreamTranscription()
+
+        let finalText = finalizedText()
+        resetStreamingState()
+        return StreamingResult(didStart: didStart, finalText: finalText)
+    }
+
+    func resetModelState() {
+        whisperKit = nil
+        isModelLoaded = false
+        resetStreamingState()
+    }
+
+    private func finalizedText() -> String {
+        if pendingTailText.isEmpty {
+            return ""
+        }
+
+        if confirmedText.hasSuffix(pendingTailText) {
+            return ""
+        }
+
+        return pendingTailText
+    }
+
+    private func resetStreamingState() {
         currentText = ""
         lastConfirmedCount = 0
-
-        Task {
-            await transcriber?.stopStreamTranscription()
-        }
+        confirmedText = ""
+        pendingTailText = ""
     }
 }
 

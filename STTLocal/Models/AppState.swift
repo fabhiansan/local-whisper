@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import SwiftUI
 
@@ -16,6 +17,7 @@ final class AppState: ObservableObject {
     @Published var isDownloading = false
     @Published var errorMessage: String?
     @Published var hasAccessibilityPermission = false
+    @Published var hasMicrophonePermission = false
 
     let transcriptionService = TranscriptionService()
     let hotKeyService = HotKeyService()
@@ -36,7 +38,7 @@ final class AppState: ObservableObject {
             }
         }
 
-        hasAccessibilityPermission = KeyboardSimulator.checkAccessibilityPermission()
+        refreshPermissions(promptForAccessibility: true)
     }
 
     func downloadModel(_ model: ModelInfo) {
@@ -54,6 +56,7 @@ final class AppState: ObservableObject {
                 isDownloading = false
                 UserDefaults.standard.set(model.rawValue, forKey: Self.selectedModelKey)
             } catch {
+                transcriptionService.resetModelState()
                 errorMessage = error.localizedDescription
                 isDownloading = false
             }
@@ -72,20 +75,34 @@ final class AppState: ObservableObject {
     }
 
     private func startRecording() {
+        refreshPermissions(promptForAccessibility: false)
+
         guard transcriptionService.isModelLoaded else {
             errorMessage = "No model loaded. Please download a model first."
             return
         }
 
-        recordingState = .recording
+        guard hasAccessibilityPermission else {
+            errorMessage = "Accessibility permission is required to type into other apps."
+            return
+        }
+
+        guard hasMicrophonePermission else {
+            errorMessage = "Microphone permission is required to start transcription."
+            return
+        }
+
         errorMessage = nil
+        recordingState = .processing
 
         Task {
             do {
                 try await transcriptionService.startStreaming { text in
                     KeyboardSimulator.typeText(text)
                 }
+                recordingState = .recording
             } catch {
+                refreshPermissions(promptForAccessibility: false)
                 errorMessage = error.localizedDescription
                 recordingState = .idle
             }
@@ -93,17 +110,30 @@ final class AppState: ObservableObject {
     }
 
     private func stopRecording() {
-        transcriptionService.stopStreaming()
-        recordingState = .idle
+        recordingState = .processing
+        Task {
+            let result = await transcriptionService.stopStreaming()
+            if !result.finalText.isEmpty {
+                KeyboardSimulator.typeText(result.finalText)
+            }
+            recordingState = .idle
+        }
     }
 
     private func loadSavedModel(_ model: ModelInfo) async {
         do {
-            try await transcriptionService.setupModel(variant: model) { _ in }
+            try await transcriptionService.loadExistingModel(variant: model)
+            needsModelSetup = false
         } catch {
             // Model files may need re-download
+            transcriptionService.resetModelState()
             needsModelSetup = true
         }
+    }
+
+    func refreshPermissions(promptForAccessibility: Bool) {
+        hasAccessibilityPermission = KeyboardSimulator.checkAccessibilityPermission(prompt: promptForAccessibility)
+        hasMicrophonePermission = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
     }
 
     var statusIcon: String {
@@ -118,7 +148,7 @@ final class AppState: ObservableObject {
         switch recordingState {
         case .idle: return "Idle"
         case .recording: return "Recording..."
-        case .processing: return "Processing..."
+        case .processing: return "Starting..."
         }
     }
 }
