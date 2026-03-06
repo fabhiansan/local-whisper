@@ -1,0 +1,71 @@
+import SwiftUI
+
+struct SettingsView: View {
+    @EnvironmentObject var appState: AppState
+
+    var body: some View {
+        Form {
+            Section("Model") {
+                if let model = appState.selectedModel {
+                    LabeledContent("Current Model", value: model.displayName)
+                }
+
+                Picker("Switch Model", selection: modelBinding) {
+                    ForEach(ModelInfo.allCases) { model in
+                        Text("\(model.displayName) (\(model.sizeDescription))")
+                            .tag(model as ModelInfo?)
+                    }
+                }
+
+                if appState.isDownloading {
+                    ProgressView(value: appState.downloadProgress) {
+                        Text("Downloading...")
+                    }
+                }
+            }
+
+            Section("Hotkey") {
+                Text("Default: Cmd + Shift + Space")
+                    .foregroundStyle(.secondary)
+                Text("Configure custom hotkeys in a future update.")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+            }
+
+            Section("Permissions") {
+                HStack {
+                    Text("Accessibility")
+                    Spacer()
+                    if appState.hasAccessibilityPermission {
+                        Label("Granted", systemImage: "checkmark.circle.fill")
+                            .foregroundStyle(.green)
+                    } else {
+                        Button("Request Permission") {
+                            appState.hasAccessibilityPermission = KeyboardSimulator.checkAccessibilityPermission()
+                        }
+                    }
+                }
+            }
+
+            if let error = appState.errorMessage {
+                Section {
+                    Text(error)
+                        .foregroundStyle(.red)
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: 450, height: 350)
+    }
+
+    private var modelBinding: Binding<ModelInfo?> {
+        Binding(
+            get: { appState.selectedModel },
+            set: { newModel in
+                if let model = newModel, model != appState.selectedModel {
+                    appState.downloadModel(model)
+                }
+            }
+        )
+    }
+}
