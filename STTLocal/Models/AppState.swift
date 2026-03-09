@@ -63,6 +63,18 @@ final class AppState: ObservableObject {
             }
         }
 
+        fileTranscriptionService.objectWillChange
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &cancellables)
+
+        audioFileService.objectWillChange
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &cancellables)
+
+        diarizationService.objectWillChange
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &cancellables)
+
         refreshPermissions(promptForAccessibility: false)
         scanDownloadedModels()
     }

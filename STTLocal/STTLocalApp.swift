@@ -12,6 +12,7 @@ struct STTLocalApp: App {
         MenuBarExtra {
             MenuBarView()
                 .environmentObject(appState)
+                .preferredColorScheme(.dark)
                 .task {
                     await openDashboardForFirstRunIfNeeded()
                 }
@@ -22,6 +23,8 @@ struct STTLocalApp: App {
         Window("STT Local", id: "dashboard") {
             DashboardView()
                 .environmentObject(appState)
+                .preferredColorScheme(.dark)
+                .tint(Color.studioAmber)
                 .onDisappear {
                     NSApp.setActivationPolicy(.accessory)
                 }
@@ -31,6 +34,8 @@ struct STTLocalApp: App {
         Settings {
             SettingsTabView()
                 .environmentObject(appState)
+                .preferredColorScheme(.dark)
+                .tint(Color.studioAmber)
         }
     }
 

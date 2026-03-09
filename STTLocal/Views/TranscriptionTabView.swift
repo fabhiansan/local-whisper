@@ -5,6 +5,7 @@ struct TranscriptionTabView: View {
     @EnvironmentObject var appState: AppState
 
     @State private var showFileImporter = false
+    @State private var navigationPath = NavigationPath()
 
     private var service: FileTranscriptionService {
         appState.fileTranscriptionService
@@ -15,222 +16,173 @@ struct TranscriptionTabView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 20) {
-                // Input Section
-                GroupBox {
-                    VStack(spacing: 16) {
-                        // Drag & Drop Zone
-                        AudioDropZone { url in
-                            service.transcribeFile(url: url)
-                        }
-
-                        HStack(spacing: 12) {
-                            // Import Button
-                            Button {
-                                showFileImporter = true
-                            } label: {
-                                Label("Import Audio File", systemImage: "doc.badge.plus")
-                                    .frame(maxWidth: .infinity)
-                            }
-                            .buttonStyle(.bordered)
-                            .controlSize(.large)
-                            .disabled(service.phase.isProcessing)
-
-                            // Record Button
-                            Button {
-                                toggleRecording()
-                            } label: {
-                                if audioService.isRecording {
-                                    Label("Stop (\(audioService.formattedRecordingDuration))", systemImage: "stop.circle.fill")
-                                        .frame(maxWidth: .infinity)
-                                } else {
-                                    Label("Record Audio", systemImage: "record.circle")
-                                        .frame(maxWidth: .infinity)
-                                }
-                            }
-                            .buttonStyle(.bordered)
-                            .tint(audioService.isRecording ? .red : nil)
-                            .controlSize(.large)
-                            .disabled(service.phase.isProcessing && !audioService.isRecording)
-                        }
-                    }
-                    .padding(.vertical, 4)
-                } label: {
-                    Label("Input", systemImage: "waveform")
+        NavigationStack(path: $navigationPath) {
+            ScrollView {
+                VStack(spacing: 20) {
+                    inputSection
+                    diarizationBanner
+                    progressSection
+                    errorSection
+                    historySection
                 }
-
-                // Diarization Status Banner
-                if !appState.diarizationService.isModelLoaded {
-                    GroupBox {
-                        HStack {
-                            Image(systemName: "person.2.slash")
-                                .foregroundStyle(.orange)
-                            Text("Speaker detection unavailable. Set up diarization models in Settings.")
-                                .font(.callout)
-                                .foregroundStyle(.secondary)
-                            Spacer()
-                        }
-                    }
-                }
-
-                // Progress Section
-                if service.phase.isProcessing {
-                    GroupBox {
-                        VStack(spacing: 12) {
-                            if case .transcribing(let progress) = service.phase {
-                                ProgressView(value: progress)
-                            } else {
-                                ProgressView()
-                                    .controlSize(.small)
-                            }
-
-                            Text(service.phase.description)
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-
-                            Button("Cancel") {
-                                service.cancel()
-                            }
-                            .controlSize(.small)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
-                    } label: {
-                        Label("Processing", systemImage: "gear.badge")
-                    }
-                }
-
-                // Results Section
-                if let result = service.currentResult, service.phase == .complete {
-                    resultsView(result)
-                }
-
-                // History Section
-                if !service.results.isEmpty {
-                    GroupBox {
-                        VStack(spacing: 8) {
-                            ForEach(service.results.prefix(10)) { result in
-                                Button {
-                                    service.currentResult = result
-                                } label: {
-                                    HStack {
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text(result.fileName)
-                                                .font(.subheadline)
-                                                .fontWeight(.medium)
-                                            Text("\(result.formattedDuration) - \(result.speakerCount) speaker(s) - \(result.date.formatted(.relative(presentation: .named)))")
-                                                .font(.caption)
-                                                .foregroundStyle(.secondary)
-                                        }
-                                        Spacer()
-                                        Image(systemName: "chevron.right")
-                                            .font(.caption)
-                                            .foregroundStyle(.tertiary)
-                                    }
-                                    .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-
-                                if result.id != service.results.prefix(10).last?.id {
-                                    Divider()
-                                }
-                            }
-                        }
-                        .padding(.vertical, 4)
-                    } label: {
-                        Label("Recent Transcriptions", systemImage: "clock")
-                    }
+                .padding(24)
+            }
+            .scrollContentBackground(.hidden)
+            .background(Color.surfaceBase)
+            .navigationTitle("Transcription")
+            .navigationDestination(for: FileTranscriptionResult.self) { result in
+                TranscriptionResultView(result: result)
+                    .environmentObject(appState)
+            }
+            .fileImporter(
+                isPresented: $showFileImporter,
+                allowedContentTypes: [.audio, .mpeg4Audio, .mpeg4Movie, .movie, .wav, .mp3, .aiff],
+                allowsMultipleSelection: false
+            ) { result in
+                if case .success(let urls) = result, let url = urls.first {
+                    service.transcribeFile(url: url)
                 }
             }
-            .padding(24)
-        }
-        .navigationTitle("Transcription")
-        .fileImporter(
-            isPresented: $showFileImporter,
-            allowedContentTypes: [.audio, .mpeg4Audio, .wav, .mp3, .aiff],
-            allowsMultipleSelection: false
-        ) { result in
-            if case .success(let urls) = result, let url = urls.first {
-                service.transcribeFile(url: url)
+            .onChange(of: service.phase) { _, newPhase in
+                if case .complete = newPhase, let result = service.currentResult {
+                    navigationPath = NavigationPath()
+                    navigationPath.append(result)
+                }
             }
         }
     }
 
-    // MARK: - Results View
+    // MARK: - Sections
 
     @ViewBuilder
-    private func resultsView(_ result: FileTranscriptionResult) -> some View {
-        GroupBox {
-            VStack(alignment: .leading, spacing: 12) {
-                // Header
-                HStack {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(result.fileName)
-                            .font(.headline)
-                        Text("\(result.formattedDuration) - \(result.speakerCount) speaker(s)")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-
-                    // Export buttons
-                    Menu {
-                        Button("Copy All Text") {
-                            NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(result.fullText, forType: .string)
-                        }
-                        Button("Copy with Speakers") {
-                            NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(result.exportAsText(), forType: .string)
-                        }
-                        Divider()
-                        Button("Export as TXT") {
-                            exportToFile(content: result.exportAsText(), fileName: result.fileName, ext: "txt")
-                        }
-                        Button("Export as SRT") {
-                            exportToFile(content: result.exportAsSRT(), fileName: result.fileName, ext: "srt")
-                        }
-                    } label: {
-                        Label("Export", systemImage: "square.and.arrow.up")
-                    }
-                    .menuStyle(.borderlessButton)
-                    .fixedSize()
+    private var inputSection: some View {
+        StudioCard(title: "Input", icon: "waveform") {
+            VStack(spacing: 16) {
+                AudioDropZone { url in
+                    service.transcribeFile(url: url)
                 }
 
-                Divider()
-
-                // Speaker Legend
-                if result.speakerCount > 1 {
-                    HStack(spacing: 12) {
-                        ForEach(0..<result.speakerCount, id: \.self) { id in
-                            HStack(spacing: 4) {
-                                Circle()
-                                    .fill(SpeakerSegmentRow.color(for: id))
-                                    .frame(width: 8, height: 8)
-                                Text("Speaker \(id + 1)")
-                                    .font(.caption)
-                            }
-                        }
+                HStack(spacing: 12) {
+                    StudioButton(title: "Import Audio File", icon: "doc.badge.plus", style: .secondary, fullWidth: true, disabled: service.phase.isProcessing) {
+                        showFileImporter = true
                     }
-                    .padding(.bottom, 4)
-                }
 
-                // Segments
-                ForEach(result.segments) { segment in
-                    SpeakerSegmentRow(
-                        segment: segment,
-                        color: SpeakerSegmentRow.color(for: segment.speakerID)
-                    )
-                    if segment.id != result.segments.last?.id {
-                        Divider()
+                    StudioButton(
+                        title: audioService.isRecording ? "Stop (\(audioService.formattedRecordingDuration))" : "Record Audio",
+                        icon: audioService.isRecording ? "stop.circle.fill" : "record.circle",
+                        style: .primary,
+                        isDestructive: audioService.isRecording,
+                        fullWidth: true,
+                        disabled: service.phase.isProcessing && !audioService.isRecording
+                    ) {
+                        toggleRecording()
                     }
                 }
             }
-            .padding(.vertical, 4)
-        } label: {
-            Label("Transcription Result", systemImage: "doc.text")
         }
+    }
+
+    @ViewBuilder
+    private var diarizationBanner: some View {
+        if !appState.diarizationService.isModelLoaded {
+            StudioCard {
+                HStack {
+                    Image(systemName: "person.2.slash")
+                        .foregroundStyle(Color.studioAmber)
+                    Text("Speaker detection unavailable. Set up diarization models in Settings.")
+                        .font(StudioFont.subhead)
+                        .foregroundStyle(Color.textSecondary)
+                    Spacer()
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var progressSection: some View {
+        if service.phase.isProcessing {
+            StudioCard(title: "Processing", icon: "gear.badge") {
+                VStack(spacing: 12) {
+                    if case .transcribing(let progress) = service.phase {
+                        StudioProgressBar(value: progress)
+                    } else {
+                        ProgressView()
+                            .tint(Color.studioAmber)
+                            .controlSize(.small)
+                    }
+
+                    Text(service.phase.description)
+                        .font(StudioFont.caption)
+                        .foregroundStyle(Color.textSecondary)
+
+                    StudioButton(title: "Cancel", style: .ghost) {
+                        service.cancel()
+                    }
+                }
+                .frame(maxWidth: .infinity)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var errorSection: some View {
+        if case .failed(let message) = service.phase {
+            StudioCard {
+                HStack {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(Color.studioRed)
+                    Text(message)
+                        .font(StudioFont.subhead)
+                        .foregroundStyle(Color.studioRed)
+                    Spacer()
+                    StudioButton(title: "Dismiss", style: .ghost) {
+                        service.phase = .idle
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var historySection: some View {
+        if !service.results.isEmpty {
+            StudioCard(title: "Recent Transcriptions", icon: "clock") {
+                VStack(spacing: 8) {
+                    let items = Array(service.results.prefix(10))
+                    ForEach(items) { result in
+                        historyRow(result)
+                        if result.id != items.last?.id {
+                            StudioDivider()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func historyRow(_ result: FileTranscriptionResult) -> some View {
+        Button {
+            navigationPath.append(result)
+        } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(result.fileName)
+                        .font(StudioFont.subhead)
+                        .foregroundStyle(Color.textPrimary)
+                        .fontWeight(.medium)
+                    Text("\(result.formattedDuration) \u{2022} \(result.speakerCount) speaker(s) \u{2022} \(result.date.formatted(.relative(presentation: .named)))")
+                        .font(StudioFont.captionMono)
+                        .foregroundStyle(Color.textSecondary)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.caption)
+                    .foregroundStyle(Color.textSecondary)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     // MARK: - Actions
@@ -246,16 +198,6 @@ struct TranscriptionTabView: View {
             } catch {
                 appState.errorMessage = error.localizedDescription
             }
-        }
-    }
-
-    private func exportToFile(content: String, fileName: String, ext: String) {
-        let panel = NSSavePanel()
-        panel.nameFieldStringValue = (fileName as NSString).deletingPathExtension + "." + ext
-        panel.allowedContentTypes = ext == "srt" ? [.init(filenameExtension: "srt")!] : [.plainText]
-
-        if panel.runModal() == .OK, let url = panel.url {
-            try? content.write(to: url, atomically: true, encoding: .utf8)
         }
     }
 }

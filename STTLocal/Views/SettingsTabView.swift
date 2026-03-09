@@ -9,79 +9,65 @@ struct SettingsTabView: View {
         ScrollView {
             VStack(spacing: 20) {
                 // Hotkey
-                GroupBox("Global Hotkey") {
+                StudioCard(title: "Global Hotkey", icon: "keyboard") {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("Press the hotkey to toggle recording from any application.")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .font(StudioFont.subhead)
+                            .foregroundStyle(Color.textSecondary)
 
                         HotkeyRecorderView(hotKeyService: appState.hotKeyService)
                     }
-                    .padding(.vertical, 4)
                 }
 
                 // Permissions
-                GroupBox("Permissions") {
+                StudioCard(title: "Permissions", icon: "lock.shield") {
                     VStack(spacing: 12) {
                         HStack {
                             Label("Microphone", systemImage: "mic.fill")
                             Spacer()
                             if appState.hasMicrophonePermission {
-                                Label("Granted", systemImage: "checkmark.circle.fill")
-                                    .foregroundStyle(.green)
+                                StatusBadge(text: "Granted", color: .studioAmber)
                             } else {
-                                Button("Open System Settings") {
+                                StudioButton(title: "Open System Settings", style: .secondary) {
                                     if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") {
                                         NSWorkspace.shared.open(url)
                                     }
                                 }
-                                .controlSize(.small)
                             }
                         }
 
-                        Divider()
+                        StudioDivider()
 
                         HStack {
                             Label("Accessibility", systemImage: "universal.access")
                             Spacer()
                             if appState.hasAccessibilityPermission {
-                                Label("Granted", systemImage: "checkmark.circle.fill")
-                                    .foregroundStyle(.green)
+                                StatusBadge(text: "Granted", color: .studioAmber)
                             } else {
-                                Button("Grant Access") {
+                                StudioButton(title: "Grant Access", style: .secondary) {
                                     appState.refreshPermissions(promptForAccessibility: true)
                                 }
-                                .controlSize(.small)
                             }
                         }
 
-                        Button("Refresh Permissions") {
+                        StudioButton(title: "Refresh Permissions", style: .ghost) {
                             appState.refreshPermissions(promptForAccessibility: false)
                         }
-                        .controlSize(.small)
-                        .frame(maxWidth: .infinity, alignment: .trailing)
                     }
-                    .padding(.vertical, 4)
                 }
 
                 // Speaker Diarization
-                GroupBox("Speaker Diarization") {
+                StudioCard(title: "Speaker Diarization", icon: "person.wave.2") {
                     VStack(alignment: .leading, spacing: 12) {
                         HStack {
                             Label("Segmentation Model", systemImage: "waveform.path")
                             Spacer()
                             if appState.diarizationService.isModelLoaded {
-                                Label("Loaded", systemImage: "checkmark.circle.fill")
-                                    .foregroundStyle(.green)
-                                    .font(.callout)
+                                StatusBadge(text: "Loaded", color: .studioAmber)
                             } else if DiarizationService.modelsExist {
-                                Label("Available", systemImage: "circle.fill")
-                                    .foregroundStyle(.orange)
-                                    .font(.callout)
+                                StatusBadge(text: "Available", color: .studioAmber.opacity(0.6))
                             } else {
-                                Label("Not Installed", systemImage: "xmark.circle")
-                                    .foregroundStyle(.secondary)
-                                    .font(.callout)
+                                StatusBadge(text: "Not Installed", color: .textSecondary)
                             }
                         }
 
@@ -89,72 +75,68 @@ struct SettingsTabView: View {
                             Label("Embedding Model", systemImage: "person.wave.2")
                             Spacer()
                             if appState.diarizationService.isModelLoaded {
-                                Label("Loaded", systemImage: "checkmark.circle.fill")
-                                    .foregroundStyle(.green)
-                                    .font(.callout)
+                                StatusBadge(text: "Loaded", color: .studioAmber)
                             } else if DiarizationService.modelsExist {
-                                Label("Available", systemImage: "circle.fill")
-                                    .foregroundStyle(.orange)
-                                    .font(.callout)
+                                StatusBadge(text: "Available", color: .studioAmber.opacity(0.6))
                             } else {
-                                Label("Not Installed", systemImage: "xmark.circle")
-                                    .foregroundStyle(.secondary)
-                                    .font(.callout)
+                                StatusBadge(text: "Not Installed", color: .textSecondary)
                             }
                         }
 
-                        Divider()
+                        StudioDivider()
 
                         if !appState.diarizationService.isModelLoaded && DiarizationService.modelsExist {
-                            Button("Load Models") {
+                            StudioButton(title: "Load Models", style: .secondary) {
                                 Task {
                                     try? await appState.diarizationService.loadModels()
                                 }
                             }
-                            .controlSize(.small)
                         }
 
-                        Text("To set up speaker diarization, run the model conversion script:")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                        if !appState.diarizationService.isModelLoaded {
+                            Text("To set up speaker diarization, run the model conversion script:")
+                                .font(StudioFont.caption)
+                                .foregroundStyle(Color.textSecondary)
 
-                        Text("python scripts/convert_models.py --hf-token YOUR_TOKEN")
-                            .font(.caption)
-                            .fontDesign(.monospaced)
-                            .textSelection(.enabled)
-                            .padding(8)
-                            .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 6))
+                            Text("python scripts/convert_models.py --hf-token YOUR_TOKEN")
+                                .font(StudioFont.captionMono)
+                                .foregroundStyle(Color.studioAmber)
+                                .textSelection(.enabled)
+                                .padding(8)
+                                .background(Color.surfaceOverlay, in: RoundedRectangle(cornerRadius: 6))
 
-                        Text("Requires a HuggingFace token and acceptance of the pyannote model license.")
-                            .font(.caption)
-                            .foregroundStyle(.tertiary)
+                            Text("Requires a HuggingFace token and acceptance of the pyannote model license.")
+                                .font(StudioFont.caption)
+                                .foregroundStyle(Color.textSecondary)
 
-                        Text("Model path: \(DiarizationService.diarizationModelDir.path)")
-                            .font(.caption2)
-                            .foregroundStyle(.tertiary)
-                            .textSelection(.enabled)
+                            Text("Model path: \(DiarizationService.diarizationModelDir.path)")
+                                .font(StudioFont.captionMono)
+                                .foregroundStyle(Color.textSecondary)
+                                .textSelection(.enabled)
+                        }
                     }
-                    .padding(.vertical, 4)
                 }
 
                 // About
-                GroupBox("About") {
+                StudioCard(title: "About", icon: "info.circle") {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("STT Local")
-                            .font(.headline)
+                            .font(StudioFont.heading)
+                            .foregroundStyle(Color.textPrimary)
                         Text("Local Indonesian speech-to-text using WhisperKit")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .font(StudioFont.subhead)
+                            .foregroundStyle(Color.textSecondary)
                         Text("Version 1.0")
-                            .font(.caption)
-                            .foregroundStyle(.tertiary)
+                            .font(StudioFont.caption)
+                            .foregroundStyle(Color.textSecondary)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, 4)
                 }
             }
             .padding(24)
         }
+        .scrollContentBackground(.hidden)
+        .background(Color.surfaceBase)
         .navigationTitle("Settings")
     }
 }
@@ -168,6 +150,7 @@ struct HotkeyRecorderView: View {
         HStack {
             Text("Toggle Recording:")
                 .fontWeight(.medium)
+                .foregroundStyle(Color.textPrimary)
 
             Spacer()
 
@@ -175,15 +158,17 @@ struct HotkeyRecorderView: View {
                 Text(isRecording ? "Press a key combo..." : (displayText.isEmpty ? hotKeyService.hotkeyDescription : displayText))
                     .font(.system(.body, design: .rounded))
                     .fontWeight(.medium)
+                    .foregroundStyle(isRecording ? Color.studioAmber : Color.textPrimary)
                     .frame(minWidth: 160)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
+                    .background(Color.surfaceOverlay, in: RoundedRectangle(cornerRadius: 8))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8)
+                            .stroke(isRecording ? Color.studioAmber : Color.borderWhisper, lineWidth: isRecording ? 2 : 1)
+                    )
             }
-            .buttonStyle(.bordered)
-            .overlay(
-                RoundedRectangle(cornerRadius: 6)
-                    .stroke(isRecording ? Color.accentColor : Color.clear, lineWidth: 2)
-            )
+            .buttonStyle(.plain)
             .background(
                 HotkeyRecorderNSView(isRecording: $isRecording, onKeyCombo: { key, mods in
                     hotKeyService.updateHotKey(key: key, modifiers: mods)
@@ -194,10 +179,9 @@ struct HotkeyRecorderView: View {
             )
 
             if isRecording {
-                Button("Cancel") {
+                StudioButton(title: "Cancel", style: .ghost) {
                     isRecording = false
                 }
-                .controlSize(.small)
             }
         }
         .onAppear {

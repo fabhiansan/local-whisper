@@ -2,7 +2,7 @@ import Accelerate
 import Foundation
 
 struct AHClustering {
-    static func cluster(embeddings: [[Float]], threshold: Float = 0.3) -> [Int] {
+    static func cluster(embeddings: [[Float]], threshold: Float = 0.30) -> [Int] {
         let n = embeddings.count
         guard n > 0 else { return [] }
         if n == 1 { return [0] }

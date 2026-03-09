@@ -22,12 +22,14 @@ struct ModelsTabView: View {
 
                 if let error = appState.errorMessage {
                     Label(error, systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.red)
+                        .foregroundStyle(Color.studioRed)
                         .padding(.top, 8)
                 }
             }
             .padding(24)
         }
+        .scrollContentBackground(.hidden)
+        .background(Color.surfaceBase)
         .navigationTitle("Models")
         .alert("Delete Model?", isPresented: Binding(
             get: { modelToDelete != nil },
@@ -59,35 +61,33 @@ private struct ModelCard: View {
     let onDelete: () -> Void
 
     var body: some View {
-        GroupBox {
+        StudioCard {
             HStack(spacing: 16) {
                 // Icon
-                Image(systemName: isActive ? "cpu.fill" : "cpu")
-                    .font(.title)
-                    .foregroundStyle(isActive ? Color.accentColor : Color.secondary)
-                    .frame(width: 40)
+                RoundedRectangle(cornerRadius: 8)
+                    .fill(isActive ? Color.studioAmberSubtle : Color.surfaceOverlay)
+                    .frame(width: 40, height: 40)
+                    .overlay(
+                        Image(systemName: isActive ? "cpu.fill" : "cpu")
+                            .foregroundStyle(isActive ? Color.studioAmber : Color.textSecondary)
+                    )
 
                 // Info
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 8) {
                         Text(model.displayName)
-                            .font(.headline)
+                            .font(StudioFont.heading3)
+                            .foregroundStyle(Color.textPrimary)
                         if isActive {
-                            Text("Active")
-                                .font(.caption2)
-                                .fontWeight(.semibold)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(.tint.opacity(0.2), in: Capsule())
-                                .foregroundStyle(.tint)
+                            StatusBadge(text: "ACTIVE")
                         }
                     }
                     Text(model.description)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .font(StudioFont.subhead)
+                        .foregroundStyle(Color.textSecondary)
                     Text(model.sizeDescription)
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
+                        .font(StudioFont.captionMono)
+                        .foregroundStyle(Color.textSecondary)
                 }
 
                 Spacer()
@@ -96,31 +96,26 @@ private struct ModelCard: View {
                 if isDownloaded {
                     HStack(spacing: 8) {
                         if !isActive {
-                            Button("Use") { onActivate() }
-                                .buttonStyle(.borderedProminent)
-                                .controlSize(.small)
+                            StudioButton(title: "Use", style: .primary) { onActivate() }
                         }
-                        Button(role: .destructive) { onDelete() } label: {
+                        Button { onDelete() } label: {
                             Image(systemName: "trash")
+                                .foregroundStyle(Color.studioRed.opacity(0.7))
                         }
-                        .controlSize(.small)
+                        .buttonStyle(.plain)
                         .disabled(isActive)
                     }
                 } else if isDownloading {
-                    ProgressView(value: downloadProgress)
+                    StudioProgressBar(value: downloadProgress)
                         .frame(width: 100)
                 } else if isActive {
                     Text("Checking files...")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(StudioFont.caption)
+                        .foregroundStyle(Color.textSecondary)
                 } else {
-                    Button("Download") { onDownload() }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                        .disabled(isDownloading || isActive)
+                    StudioButton(title: "Download", icon: "arrow.down.circle", style: .secondary, disabled: isDownloading || isActive) { onDownload() }
                 }
             }
-            .padding(.vertical, 4)
         }
     }
 }

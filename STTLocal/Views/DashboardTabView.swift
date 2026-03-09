@@ -7,49 +7,41 @@ struct DashboardTabView: View {
         ScrollView {
             VStack(spacing: 20) {
                 // Status Card
-                GroupBox {
+                StudioCard(title: "Status", icon: "circle.fill") {
                     VStack(spacing: 16) {
-                        Image(systemName: appState.statusIcon)
-                            .font(.system(size: 48))
-                            .foregroundStyle(statusColor)
-                            .symbolEffect(.pulse, isActive: appState.recordingState == .recording)
+                        VoicePulseView(isActive: appState.recordingState == .recording)
 
                         Text(appState.statusText)
-                            .font(.title2)
-                            .fontWeight(.semibold)
+                            .font(StudioFont.heading)
+                            .foregroundStyle(Color.textPrimary)
 
-                        Button(action: { appState.toggleRecording() }) {
-                            Label(
-                                appState.recordingState == .recording ? "Stop Recording" : "Start Recording",
-                                systemImage: appState.recordingState == .recording ? "stop.circle.fill" : "record.circle"
-                            )
-                            .font(.title3)
-                            .frame(minWidth: 180)
+                        StudioButton(
+                            title: appState.recordingState == .recording ? "Stop Recording" : "Start Recording",
+                            icon: appState.recordingState == .recording ? "stop.circle.fill" : "record.circle",
+                            style: .primary,
+                            isDestructive: appState.recordingState == .recording,
+                            fullWidth: true,
+                            disabled: !appState.transcriptionService.isModelLoaded || appState.recordingState == .processing
+                        ) {
+                            appState.toggleRecording()
                         }
-                        .buttonStyle(.borderedProminent)
-                        .tint(appState.recordingState == .recording ? .red : .accentColor)
-                        .controlSize(.large)
-                        .disabled(!appState.transcriptionService.isModelLoaded || appState.recordingState == .processing)
 
                         if let blockerText = startBlockerText {
                             Text(blockerText)
-                                .font(.callout)
-                                .foregroundStyle(.secondary)
+                                .font(StudioFont.caption)
+                                .foregroundStyle(Color.textSecondary)
                         }
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 12)
-                } label: {
-                    Label("Status", systemImage: "circle.fill")
-                        .foregroundStyle(statusColor)
                 }
 
                 // Live Preview
                 if appState.recordingState == .recording {
-                    GroupBox("Live Preview") {
+                    StudioCard(title: "Live Preview", icon: "waveform") {
                         Text(livePreviewBody)
-                            .font(.body)
-                            .foregroundStyle(appState.livePreviewText.isEmpty ? .secondary : .primary)
+                            .font(StudioFont.body)
+                            .foregroundStyle(appState.livePreviewText.isEmpty ? Color.textSecondary : Color.textPrimary)
                             .frame(maxWidth: .infinity, minHeight: 60, alignment: .topLeading)
                             .padding(8)
                     }
@@ -58,34 +50,36 @@ struct DashboardTabView: View {
                 // Quick Info
                 HStack(spacing: 16) {
                     // Model Info
-                    GroupBox("Active Model") {
+                    StudioCard(title: "Active Model", icon: "cpu") {
                         HStack {
                             if let model = appState.selectedModel {
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(model.displayName)
-                                        .font(.headline)
+                                        .font(StudioFont.heading3)
+                                        .foregroundStyle(Color.textPrimary)
                                     Text(model.sizeDescription)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
+                                        .font(StudioFont.captionMono)
+                                        .foregroundStyle(Color.textSecondary)
                                 }
                             } else {
                                 Text("No model selected")
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(Color.textSecondary)
                             }
                             Spacer()
                             Image(systemName: appState.transcriptionService.isModelLoaded ? "checkmark.circle.fill" : "xmark.circle")
-                                .foregroundStyle(appState.transcriptionService.isModelLoaded ? .green : .orange)
+                                .foregroundStyle(appState.transcriptionService.isModelLoaded ? Color.studioAmber : Color.studioRed)
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 4)
                     }
 
                     // Hotkey Info
-                    GroupBox("Hotkey") {
+                    StudioCard(title: "Hotkey", icon: "keyboard") {
                         HStack {
                             Text(appState.hotKeyService.hotkeyDescription)
                                 .font(.system(.title3, design: .rounded))
                                 .fontWeight(.medium)
+                                .foregroundStyle(Color.studioAmber)
                             Spacer()
                         }
                         .frame(maxWidth: .infinity)
@@ -94,7 +88,7 @@ struct DashboardTabView: View {
                 }
 
                 // Permissions
-                GroupBox("Permissions") {
+                StudioCard(title: "Permissions", icon: "lock.shield") {
                     VStack(spacing: 8) {
                         PermissionRow(
                             name: "Microphone",
@@ -106,7 +100,7 @@ struct DashboardTabView: View {
                                 }
                             }
                         )
-                        Divider()
+                        StudioDivider()
                         PermissionRow(
                             name: "Accessibility",
                             icon: "universal.access",
@@ -120,23 +114,25 @@ struct DashboardTabView: View {
                 }
 
                 if let error = appState.errorMessage {
-                    GroupBox {
+                    StudioCard {
                         Label(error, systemImage: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.red)
+                            .foregroundStyle(Color.studioRed)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
             }
             .padding(24)
         }
+        .scrollContentBackground(.hidden)
+        .background(Color.surfaceBase)
         .navigationTitle("Dashboard")
     }
 
     private var statusColor: Color {
         switch appState.recordingState {
-        case .idle: return .secondary
-        case .recording: return .red
-        case .processing: return .orange
+        case .idle: return .textSecondary
+        case .recording: return .studioRed
+        case .processing: return .studioAmber
         }
     }
 
@@ -178,18 +174,16 @@ private struct PermissionRow: View {
     var body: some View {
         HStack {
             Label(name, systemImage: icon)
+                .foregroundStyle(Color.textPrimary)
             Spacer()
             if granted {
-                Label("Granted", systemImage: "checkmark.circle.fill")
-                    .foregroundStyle(.green)
-                    .font(.callout)
+                StatusBadge(text: "Granted", color: .studioAmber)
             } else if let action {
-                Button("Grant Access", action: action)
-                    .controlSize(.small)
+                StudioButton(title: "Grant Access", style: .secondary) {
+                    action()
+                }
             } else {
-                Label("Not Granted", systemImage: "xmark.circle")
-                    .foregroundStyle(.orange)
-                    .font(.callout)
+                StatusBadge(text: "Not Granted", color: .textSecondary)
             }
         }
     }

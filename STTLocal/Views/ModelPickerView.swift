@@ -6,12 +6,12 @@ struct ModelPickerView: View {
     var body: some View {
         VStack(spacing: 16) {
             Text("Choose a Whisper Model")
-                .font(.title2)
-                .fontWeight(.semibold)
+                .font(StudioFont.heading)
+                .foregroundStyle(Color.textPrimary)
 
             Text("Select a model to download for Indonesian speech recognition.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .font(StudioFont.subhead)
+                .foregroundStyle(Color.textSecondary)
                 .multilineTextAlignment(.center)
 
             VStack(spacing: 8) {
@@ -22,21 +22,22 @@ struct ModelPickerView: View {
 
             if appState.isDownloading {
                 VStack(spacing: 4) {
-                    ProgressView(value: appState.downloadProgress)
+                    StudioProgressBar(value: appState.downloadProgress)
                     Text("\(Int(appState.downloadProgress * 100))%")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(StudioFont.captionMono)
+                        .foregroundStyle(Color.textSecondary)
                 }
             }
 
             if let error = appState.errorMessage {
                 Text(error)
                     .font(.caption)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(Color.studioRed)
             }
         }
         .padding(24)
         .frame(width: 400)
+        .background(Color.surfaceBase)
     }
 }
 
@@ -49,19 +50,20 @@ private struct ModelRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(model.displayName)
                     .fontWeight(.medium)
+                    .foregroundStyle(Color.textPrimary)
                 Text("\(model.sizeDescription) — \(model.description)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(StudioFont.caption)
+                    .foregroundStyle(Color.textSecondary)
             }
 
             Spacer()
 
-            Button("Download") {
+            StudioButton(title: "Download", style: .secondary, disabled: appState.isDownloading) {
                 appState.downloadModel(model)
             }
-            .disabled(appState.isDownloading)
         }
         .padding(8)
-        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 6))
+        .background(Color.surfaceRaised, in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.borderWhisper))
     }
 }

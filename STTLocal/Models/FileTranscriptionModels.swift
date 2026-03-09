@@ -33,7 +33,15 @@ struct SpeakerSegment: Identifiable, Codable {
     }
 }
 
-struct FileTranscriptionResult: Identifiable, Codable {
+struct FileTranscriptionResult: Identifiable, Codable, Hashable {
+    static func == (lhs: FileTranscriptionResult, rhs: FileTranscriptionResult) -> Bool {
+        lhs.id == rhs.id
+    }
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(id)
+    }
+
     let id: UUID
     let fileName: String
     let fileURL: URL?
@@ -47,6 +55,16 @@ struct FileTranscriptionResult: Identifiable, Codable {
         self.fileName = fileName
         self.fileURL = fileURL
         self.date = Date()
+        self.audioDuration = audioDuration
+        self.segments = segments
+        self.speakerCount = speakerCount
+    }
+
+    init(id: UUID, fileName: String, fileURL: URL?, date: Date, audioDuration: Float, segments: [SpeakerSegment], speakerCount: Int) {
+        self.id = id
+        self.fileName = fileName
+        self.fileURL = fileURL
+        self.date = date
         self.audioDuration = audioDuration
         self.segments = segments
         self.speakerCount = speakerCount

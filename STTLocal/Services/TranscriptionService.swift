@@ -117,10 +117,17 @@ final class TranscriptionService: ObservableObject {
         return text
     }
 
-    func transcribeAudioSamples(_ samples: [Float]) async throws -> [(text: String, start: Float, end: Float)] {
+    func transcribeAudioSamples(_ samples: [Float], progressCallback: ((Double) -> Void)? = nil) async throws -> [(text: String, start: Float, end: Float)] {
         guard let pipe = whisperKit else {
             throw TranscriptionError.modelNotLoaded
         }
+
+        let audioDuration = Double(samples.count) / 16_000.0
+        let approxWindowDuration = 30.0
+        let totalWindows = max(1, Int(ceil(audioDuration / approxWindowDuration)))
+        var currentWindowId = 0
+        var decodeLoopsInWindow = 0
+        var highestProgress = 0.0
 
         let options = DecodingOptions(
             language: "id",
@@ -130,24 +137,59 @@ final class TranscriptionService: ObservableObject {
             wordTimestamps: true
         )
 
-        let results = await pipe.transcribe(audioArrays: [samples], decodeOptions: options)
+        func publishProgress(_ value: Double) {
+            let clamped = max(0, min(value, 1.0))
+            guard clamped > highestProgress else { return }
+            highestProgress = clamped
+            Task { @MainActor in
+                progressCallback?(clamped)
+            }
+        }
+
+        let results = try await pipe.transcribe(
+            audioArray: samples,
+            decodeOptions: options,
+            callback: { progress in
+                let rawWindowId = max(0, progress.windowId)
+                if rawWindowId != currentWindowId {
+                    currentWindowId = rawWindowId
+                    decodeLoopsInWindow = 0
+                }
+                decodeLoopsInWindow += 1
+
+                let clampedWindowId = min(rawWindowId, totalWindows - 1)
+                let windowStart = Double(clampedWindowId) / Double(totalWindows)
+                let windowEnd = Double(clampedWindowId + 1) / Double(totalWindows)
+                let withinWindow = min(Double(decodeLoopsInWindow) / 20.0, 0.9)
+                let approxProgress = windowStart + (windowEnd - windowStart) * withinWindow
+                publishProgress(approxProgress)
+                return nil
+            },
+            segmentCallback: { (transcriptionSegments: [TranscriptionSegment]) in
+                if audioDuration > 0, let lastEnd = transcriptionSegments.last?.end {
+                    let progress = min(Double(lastEnd) / audioDuration, 1.0)
+                    publishProgress(progress)
+                }
+            }
+        )
+
+        try Task.checkCancellation()
+
         var segments: [(text: String, start: Float, end: Float)] = []
 
-        for resultGroup in results.compactMap({ $0 }) {
-            for result in resultGroup {
-                let allWords = result.segments.compactMap(\.words).flatMap { $0 }
-                if !allWords.isEmpty {
-                    for word in allWords {
-                        let wordText = word.word.trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard !wordText.isEmpty else { continue }
-                        segments.append((text: wordText, start: word.start, end: word.end))
-                    }
-                } else {
-                    for segment in result.segments {
-                        let text = segment.text.trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard !text.isEmpty else { continue }
-                        segments.append((text: text, start: segment.start, end: segment.end))
-                    }
+        for result in results {
+            let allWords = result.segments.compactMap(\.words).flatMap({ $0 })
+            if !allWords.isEmpty {
+                for word in allWords {
+                    let wordText = word.word.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !wordText.isEmpty else { continue }
+                    segments.append((text: wordText, start: word.start, end: word.end))
+                }
+            } else {
+                for segment in result.segments {
+                    let text = segment.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !text.isEmpty else { continue }
+                    segments.append((text: text, start: segment.start, end: segment.end))
                 }
             }
         }

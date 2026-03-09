@@ -12,31 +12,31 @@ final class FileTranscriptionService: ObservableObject {
 
     private var transcriptionTask: Task<Void, Never>?
 
-    private static var historyURL: URL {
-        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        return appSupport.appendingPathComponent("STTLocal/transcription_history.json")
-    }
-
     init() {
         loadHistory()
     }
 
     func transcribeFile(url: URL) {
-        cancel()
+        transcriptionTask?.cancel()
+        transcriptionTask = nil
 
-        transcriptionTask = Task {
+        let task = Task {
             do {
                 let result = try await runPipeline(url: url)
+                guard !Task.isCancelled else { return }
                 self.currentResult = result
                 self.results.insert(result, at: 0)
                 self.phase = .complete
                 saveHistory()
             } catch is CancellationError {
-                self.phase = .idle
+                // Only reset phase if this task is still the active one
             } catch {
+                guard !Task.isCancelled else { return }
                 self.phase = .failed(error.localizedDescription)
             }
         }
+        transcriptionTask = task
+        phase = .loadingAudio
     }
 
     func cancel() {
@@ -51,6 +51,12 @@ final class FileTranscriptionService: ObservableObject {
         guard let audioService = audioFileService, let transcription = transcriptionService else {
             throw FileTranscriptionError.serviceNotConfigured
         }
+        let hasSecurityScope = url.startAccessingSecurityScopedResource()
+        defer {
+            if hasSecurityScope {
+                url.stopAccessingSecurityScopedResource()
+            }
+        }
 
         // Phase 1: Load audio
         phase = .loadingAudio
@@ -58,8 +64,32 @@ final class FileTranscriptionService: ObservableObject {
         try Task.checkCancellation()
 
         // Phase 2: Transcribe with WhisperKit
-        phase = .transcribing(progress: 0)
-        let wordSegments = try await transcription.transcribeAudioSamples(audioData.samples)
+        let initialProgress = 0.01
+        phase = .transcribing(progress: initialProgress)
+
+        // Keep the UI moving while waiting for the first timestamp callback from Whisper.
+        let heartbeatTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                guard let self else { return }
+                guard case .transcribing(let current) = self.phase else { return }
+                guard current < 0.15 else { continue }
+                self.phase = .transcribing(progress: min(current + 0.01, 0.15))
+            }
+        }
+        defer { heartbeatTask.cancel() }
+
+        let wordSegments = try await transcription.transcribeAudioSamples(audioData.samples) { [weak self] progress in
+            guard let self else { return }
+            let normalized = max(progress, initialProgress)
+            guard case .transcribing(let current) = self.phase else {
+                self.phase = .transcribing(progress: normalized)
+                return
+            }
+            if normalized > current {
+                self.phase = .transcribing(progress: normalized)
+            }
+        }
         try Task.checkCancellation()
 
         // Phase 3: Diarize (if models available)
@@ -203,19 +233,21 @@ final class FileTranscriptionService: ObservableObject {
     // MARK: - History Persistence
 
     private func saveHistory() {
-        let maxHistory = 50
+        let maxHistory = TranscriptionHistoryStore.maxDefaultHistory
         let toSave = Array(results.prefix(maxHistory))
-        if let data = try? JSONEncoder().encode(toSave) {
-            let dir = Self.historyURL.deletingLastPathComponent()
-            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            try? data.write(to: Self.historyURL)
+
+        if results.count > maxHistory {
+            results = toSave
         }
+
+        for result in toSave {
+            TranscriptionHistoryStore.upsert(result)
+        }
+        TranscriptionHistoryStore.prune(keeping: maxHistory)
     }
 
     private func loadHistory() {
-        guard let data = try? Data(contentsOf: Self.historyURL),
-              let history = try? JSONDecoder().decode([FileTranscriptionResult].self, from: data) else { return }
-        results = history
+        results = TranscriptionHistoryStore.loadHistory()
     }
 
     func deleteResult(_ result: FileTranscriptionResult) {
@@ -223,7 +255,7 @@ final class FileTranscriptionService: ObservableObject {
         if currentResult?.id == result.id {
             currentResult = nil
         }
-        saveHistory()
+        TranscriptionHistoryStore.delete(id: result.id)
     }
 }
 

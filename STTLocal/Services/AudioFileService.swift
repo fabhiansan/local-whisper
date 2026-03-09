@@ -1,4 +1,4 @@
-import AVFoundation
+@preconcurrency import AVFoundation
 import Foundation
 
 @MainActor
@@ -16,12 +16,47 @@ final class AudioFileService: ObservableObject {
         return appSupport.appendingPathComponent("STTLocal/Recordings", isDirectory: true)
     }
 
+    private static let videoContainerExtensions: Set<String> = [
+        "mp4", "mov", "m4v",
+    ]
+
+    private struct SendableExportSession: @unchecked Sendable {
+        let session: AVAssetExportSession
+    }
+
     struct AudioData {
         let samples: [Float]
         let duration: Float
     }
 
     func loadAudio(from url: URL) async throws -> AudioData {
+        do {
+            return try await loadAudioWithAVAudioFile(from: url)
+        } catch let primaryError {
+            // Fallback path: remux/transcode to M4A through AVAssetExportSession.
+            // This helps with files that AVAudioFile cannot decode directly (common with some .m4a variants).
+            do {
+                let extractedURL = try await extractAudioTrack(from: url)
+                defer { try? FileManager.default.removeItem(at: extractedURL) }
+                return try await loadAudioWithAVAudioFile(from: extractedURL)
+            } catch let fallbackError {
+                if Self.isCoreAudioUnspecifiedError(primaryError) || Self.isCoreAudioUnspecifiedError(fallbackError) {
+                    throw AudioFileError.unsupportedOrCorruptMedia
+                }
+                if Self.videoContainerExtensions.contains(url.pathExtension.lowercased()) {
+                    throw AudioFileError.audioExtractionFailed
+                }
+                throw primaryError
+            }
+        }
+    }
+
+    private static func isCoreAudioUnspecifiedError(_ error: Error) -> Bool {
+        let nsError = error as NSError
+        return nsError.domain == "com.apple.coreaudio.avaudio" && nsError.code == 2_003_334_207
+    }
+
+    private func loadAudioWithAVAudioFile(from url: URL) async throws -> AudioData {
         return try await Task.detached {
             let audioFile = try AVAudioFile(forReading: url)
             let originalFormat = audioFile.processingFormat
@@ -95,6 +130,40 @@ final class AudioFileService: ObservableObject {
             let duration = Float(samples.count) / Float(targetSampleRate)
             return AudioData(samples: samples, duration: duration)
         }.value
+    }
+
+    private func extractAudioTrack(from url: URL) async throws -> URL {
+        let asset = AVURLAsset(url: url)
+        let audioTracks = try await asset.loadTracks(withMediaType: .audio)
+        guard !audioTracks.isEmpty else {
+            throw AudioFileError.noAudioTrack
+        }
+        guard let exportSession = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetAppleM4A) else {
+            throw AudioFileError.audioExtractionFailed
+        }
+        let sessionBox = SendableExportSession(session: exportSession)
+
+        let outputURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("sttlocal_audio_\(UUID().uuidString).m4a")
+        sessionBox.session.outputURL = outputURL
+        sessionBox.session.outputFileType = .m4a
+
+        try await withUnsafeThrowingContinuation { (continuation: UnsafeContinuation<Void, Error>) in
+            sessionBox.session.exportAsynchronously {
+                switch sessionBox.session.status {
+                case .completed:
+                    continuation.resume()
+                case .failed:
+                    continuation.resume(throwing: sessionBox.session.error ?? AudioFileError.audioExtractionFailed)
+                case .cancelled:
+                    continuation.resume(throwing: CancellationError())
+                default:
+                    continuation.resume(throwing: AudioFileError.audioExtractionFailed)
+                }
+            }
+        }
+
+        return outputURL
     }
 
     func startRecordingToFile() throws -> URL {
@@ -191,12 +260,19 @@ enum AudioFileError: LocalizedError {
     case invalidFormat
     case bufferCreationFailed
     case converterCreationFailed
+    case noAudioTrack
+    case audioExtractionFailed
+    case unsupportedOrCorruptMedia
 
     var errorDescription: String? {
         switch self {
         case .invalidFormat: return "Invalid audio format."
         case .bufferCreationFailed: return "Failed to create audio buffer."
         case .converterCreationFailed: return "Failed to create audio converter."
+        case .noAudioTrack: return "No audio track found in media file."
+        case .audioExtractionFailed: return "Failed to extract audio from media file."
+        case .unsupportedOrCorruptMedia:
+            return "This audio file could not be decoded by macOS (unsupported or corrupted encoding). Re-export it as WAV (16 kHz mono) or AAC (.m4a) and try again."
         }
     }
 }

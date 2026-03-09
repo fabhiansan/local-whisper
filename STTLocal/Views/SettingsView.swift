@@ -21,6 +21,7 @@ struct SettingsView: View {
                     ProgressView(value: appState.downloadProgress) {
                         Text("Downloading...")
                     }
+                    .tint(Color.studioAmber)
                 }
             }
 
@@ -38,7 +39,7 @@ struct SettingsView: View {
                     Spacer()
                     if appState.hasAccessibilityPermission {
                         Label("Granted", systemImage: "checkmark.circle.fill")
-                            .foregroundStyle(.green)
+                            .foregroundStyle(Color.studioAmber)
                     } else {
                         Button("Request Permission") {
                             appState.refreshPermissions(promptForAccessibility: true)
@@ -51,7 +52,7 @@ struct SettingsView: View {
                     Spacer()
                     if appState.hasMicrophonePermission {
                         Label("Granted", systemImage: "checkmark.circle.fill")
-                            .foregroundStyle(.green)
+                            .foregroundStyle(Color.studioAmber)
                     } else {
                         Text("Check System Settings")
                             .foregroundStyle(.secondary)
@@ -66,10 +67,12 @@ struct SettingsView: View {
             if let error = appState.errorMessage {
                 Section {
                     Text(error)
-                        .foregroundStyle(.red)
+                        .foregroundStyle(Color.studioRed)
                 }
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(Color.surfaceBase)
         .formStyle(.grouped)
         .frame(width: 450, height: 350)
     }
