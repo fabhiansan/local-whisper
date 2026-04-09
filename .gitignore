@@ -1,6 +1,12 @@
 .build/
+.venv/
+.claude/
 .swiftpm/
 *.xcodeproj/
 xcuserdata/
 DerivedData/
 .DS_Store
+*.mp3
+*.wav
+*.m4a
+*.aiff
